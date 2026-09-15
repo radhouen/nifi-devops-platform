@@ -5,11 +5,15 @@ metadata:
   namespace: argocd
   finalizers:
     - resources-finalizer.argocd.argoproj.io
+  labels:
+    region: france
+    environment: prod
+    component: nifi-registry
 spec:
   project: cgx-nifi
   source:
     repoURL: https://github.com/radhouen/nifi-devops-platform.git
-    targetRevision: HEAD
+    targetRevision: khaled-branch
     path: helm/nifi-registry
   destination:
     server: https://kubernetes.default.svc
