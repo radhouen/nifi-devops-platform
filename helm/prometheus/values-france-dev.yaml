@@ -1,4 +1,6 @@
 prometheus:
+  prometheus-node-exporter:
+    enabled: false
   server:
     persistentVolume:
       size: 5Gi
