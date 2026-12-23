@@ -1,6 +1,6 @@
 #!/bin/bash
 set -e
-NIFI_URL="https://localhost:9443/nifi-api"
+NIFI_URL="${NIFI_URL:-https://nifi-france.cgx.local:8443/nifi-api}"
 CURL="curl -sk"
 
 echo "==> Authenticating..."

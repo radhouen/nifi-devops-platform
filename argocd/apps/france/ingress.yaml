@@ -1,7 +1,7 @@
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: cgx-france-ingress
+  name: cgx-ingress
   namespace: nifi-france
   annotations:
     nginx.ingress.kubernetes.io/ssl-redirect: "false"
@@ -10,16 +10,6 @@ metadata:
 spec:
   ingressClassName: nginx
   rules:
-    - host: nifi-france.cgx.local
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: nifi-france
-                port:
-                  number: 8443
     - host: registry-france.cgx.local
       http:
         paths:

@@ -22,11 +22,12 @@ resources:
     memory: 4Gi
 
 persistence:
-  enabled: true
-  storageClass: "local-path"
-  flowSize: 1Gi
+  storageClass: "local-path"   # k3d/k3s default; use "managed-csi" on AKS
   confSize: 1Gi
+  flowfileSize: 1Gi
   contentSize: 5Gi
+  stateSize: 1Gi
+  provenanceSize: 12Gi         # NiFi keeps up to 10 GB of provenance by default
   databaseSize: 1Gi
 
 nodeSelector: {}
@@ -47,6 +48,17 @@ region:
 
 ingress:
   enabled: false
+  className: nginx
+  host: ""
+  tlsSecretName: ""            # empty = the ingress controller's default certificate
+  annotations:
+    nginx.ingress.kubernetes.io/backend-protocol: "HTTPS"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+
+# Other host:port values NiFi should accept, on top of ingress.host
+extraProxyHosts: []
 
 prometheus:
   enabled: true
@@ -56,13 +68,15 @@ singleUserCredentials:
   username: admin
   password: adminadminadmin
 
-# Increased probe timeouts for NiFi 2.x slow startup
+# NiFi 2.x starts slowly: allow up to 10 minutes, but become ready as soon as it answers
+startupProbe:
+  periodSeconds: 10
+  failureThreshold: 60
+
 readinessProbe:
-  initialDelaySeconds: 300
-  periodSeconds: 30
-  failureThreshold: 20
+  periodSeconds: 10
+  failureThreshold: 3
 
 livenessProbe:
-  initialDelaySeconds: 600
-  periodSeconds: 60
-  failureThreshold: 10
+  periodSeconds: 30
+  failureThreshold: 5

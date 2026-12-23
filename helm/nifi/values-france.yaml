@@ -9,7 +9,11 @@ keyVault:
 
 ingress:
   enabled: true
-  host: "nifi-fr.cgx.internal"
+  host: "nifi-france.cgx.local"
+
+# k3d publishes the ingress controller's HTTPS port on 8443
+extraProxyHosts:
+  - "nifi-france.cgx.local:8443"
 
 replicaCount: 1
 # last-sync: Wed Jul 15 10:50:10 WAT 2026

@@ -7,6 +7,10 @@ metadata:
 spec:
   serviceName: {{ include "nifi.fullname" . }}-headless
   replicas: {{ .Values.replicaCount }}
+  # Keep the volumes when the StatefulSet is deleted or scaled down
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
   selector:
     matchLabels:
       app.kubernetes.io/name: {{ include "nifi.name" . }}
@@ -24,10 +28,16 @@ spec:
       tolerations:
         {{- toYaml .Values.tolerations | nindent 8 }}
       {{- end }}
+      # Lets the nifi user (uid/gid 1000) write to the mounted volumes
+      securityContext:
+        fsGroup: 1000
       initContainers:
         - name: init-conf
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: NIFI_WEB_PROXY_HOST
+              value: {{ include "nifi.proxyHosts" . | quote }}
           command:
             - bash
             - -c
@@ -41,6 +51,16 @@ spec:
               else
                 echo "PVC already has files — skipping copy."
                 ls /conf-pvc/
+              fi
+
+              # NiFi creates its self-signed certificate once (valid 60 days) and never renews it.
+              # Clear it when the hostnames change or it gets old, so NiFi generates a new one.
+              cd /conf-pvc
+              if [ "$(cat .tls-hosts 2>/dev/null)" != "$NIFI_WEB_PROXY_HOST" ] || [ -n "$(find . -maxdepth 1 -name keystore.p12 -mtime +50)" ]; then
+                echo "Resetting the self-signed certificate for: $NIFI_WEB_PROXY_HOST"
+                rm -f keystore.p12 truststore.p12
+                sed -i -E 's/^(nifi\.security\.(keystorePasswd|keyPasswd|truststorePasswd))=.*/\1=/' nifi.properties
+                printf '%s' "$NIFI_WEB_PROXY_HOST" > .tls-hosts
               fi
           volumeMounts:
             - name: conf-data
@@ -58,7 +78,7 @@ spec:
             - name: NIFI_WEB_HTTPS_HOST
               value: "0.0.0.0"
             - name: NIFI_WEB_PROXY_HOST
-              value: "localhost:9443"
+              value: {{ include "nifi.proxyHosts" . | quote }}
             - name: SINGLE_USER_CREDENTIALS_USERNAME
               value: {{ .Values.singleUserCredentials.username | quote }}
             - name: SINGLE_USER_CREDENTIALS_PASSWORD
@@ -70,14 +90,35 @@ spec:
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
-            - name: flow-data
-              mountPath: /opt/nifi/nifi-current/data
+            # Flow definition (flow.json.gz) and NiFi configuration
             - name: conf-data
               mountPath: /opt/nifi/nifi-current/conf
+            # Where each FlowFile is in the flow, and its attributes
+            - name: flowfile-data
+              mountPath: /opt/nifi/nifi-current/flowfile_repository
+            # The data carried by the FlowFiles
             - name: content-data
               mountPath: /opt/nifi/nifi-current/content_repository
+            # Processor state, e.g. the last row already synchronised
+            - name: state-data
+              mountPath: /opt/nifi/nifi-current/state
+            # History of every FlowFile (audit trail)
+            - name: provenance-data
+              mountPath: /opt/nifi/nifi-current/provenance_repository
+            # NiFi internal database (configuration history)
             - name: database-data
               mountPath: /opt/nifi/nifi-current/database_repository
+          startupProbe:
+            httpGet:
+              path: /nifi
+              port: {{ .Values.service.port }}
+              scheme: HTTPS
+              httpHeaders:
+                - name: Host
+                  value: {{ include "nifi.host" . | quote }}
+            timeoutSeconds: 5
+            periodSeconds: {{ .Values.startupProbe.periodSeconds }}
+            failureThreshold: {{ .Values.startupProbe.failureThreshold }}
           readinessProbe:
             httpGet:
               path: /nifi
@@ -85,8 +126,8 @@ spec:
               scheme: HTTPS
               httpHeaders:
                 - name: Host
-                  value: "localhost:9443"
-            initialDelaySeconds: {{ .Values.readinessProbe.initialDelaySeconds }}
+                  value: {{ include "nifi.host" . | quote }}
+            timeoutSeconds: 5
             periodSeconds: {{ .Values.readinessProbe.periodSeconds }}
             failureThreshold: {{ .Values.readinessProbe.failureThreshold }}
           livenessProbe:
@@ -96,19 +137,35 @@ spec:
               scheme: HTTPS
               httpHeaders:
                 - name: Host
-                  value: "localhost:9443"
-            initialDelaySeconds: {{ .Values.livenessProbe.initialDelaySeconds }}
+                  value: {{ include "nifi.host" . | quote }}
+            timeoutSeconds: 5
             periodSeconds: {{ .Values.livenessProbe.periodSeconds }}
             failureThreshold: {{ .Values.livenessProbe.failureThreshold }}
   volumeClaimTemplates:
     - metadata:
-        name: flow-data
+        name: flowfile-data
       spec:
         accessModes: ["ReadWriteOnce"]
         storageClassName: {{ .Values.persistence.storageClass }}
         resources:
           requests:
-            storage: {{ .Values.persistence.flowSize }}
+            storage: {{ .Values.persistence.flowfileSize }}
+    - metadata:
+        name: state-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: {{ .Values.persistence.storageClass }}
+        resources:
+          requests:
+            storage: {{ .Values.persistence.stateSize }}
+    - metadata:
+        name: provenance-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: {{ .Values.persistence.storageClass }}
+        resources:
+          requests:
+            storage: {{ .Values.persistence.provenanceSize }}
     - metadata:
         name: conf-data
       spec:

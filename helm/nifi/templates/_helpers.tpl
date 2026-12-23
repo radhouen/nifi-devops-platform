@@ -18,6 +18,26 @@ Create a default fully qualified app name.
 {{- end }}
 
 {{/*
+Public hostname of NiFi: the ingress host, or the in-cluster service name when the ingress is off.
+*/}}
+{{- define "nifi.host" -}}
+{{- if .Values.ingress.enabled -}}
+{{- required "ingress.host is required when ingress.enabled is true" .Values.ingress.host -}}
+{{- else -}}
+{{- printf "%s.%s.svc.cluster.local" (include "nifi.fullname" .) .Release.Namespace -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Hostnames NiFi accepts from a proxy. They also become the names on its self-signed certificate.
+*/}}
+{{- define "nifi.proxyHosts" -}}
+{{- $host := include "nifi.host" . -}}
+{{- $hosts := list $host (printf "%s:443" $host) -}}
+{{- join "," (concat $hosts (.Values.extraProxyHosts | default list)) -}}
+{{- end }}
+
+{{/*
 Common labels
 */}}
 {{- define "nifi.labels" -}}

@@ -5,11 +5,20 @@ metadata:
   name: {{ include "nifi.fullname" . }}
   labels:
     {{- include "nifi.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
   annotations:
-    kubernetes.io/ingress.class: {{ .Values.ingress.className | default "azure-application-gateway" }}
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  tls:
+    - hosts:
+        - {{ include "nifi.host" . | quote }}
+      {{- if .Values.ingress.tlsSecretName }}
+      secretName: {{ .Values.ingress.tlsSecretName }}
+      {{- end }}
   rules:
-    - host: {{ .Values.ingress.host | quote }}
+    - host: {{ include "nifi.host" . | quote }}
       http:
         paths:
           - path: /
